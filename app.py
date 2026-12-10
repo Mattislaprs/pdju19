@@ -3,6 +3,7 @@ from __future__ import annotations
 from io import BytesIO
 from pathlib import Path
 import math
+from html import escape
 
 import pandas as pd
 import plotly.express as px
@@ -10,9 +11,11 @@ import plotly.graph_objects as go
 import streamlit as st
 
 
+LOGO = Path(__file__).with_name("logo_fca.png")
+
 st.set_page_config(
     page_title="PDJ U19N | Rapport de match",
-    page_icon="logo_fca.png",
+    page_icon=str(LOGO) if LOGO.is_file() else "⚽",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -21,23 +24,23 @@ APP_DIR = Path(__file__).parent
 DEFAULT_BOOK = APP_DIR / "PDJ_U19N_Rapport_amelioré.xlsx"
 MATCH_COLUMNS = ['SEQ N°', 'ZONE PRESS', 'RECUP PRESS', 'RECEV PRESS', 'CREAT° PRESS', 'ZONE CENTRE', 'TAKE CENTRE', 'TYPE CENTRE', 'RECEP CENTRE', 'BUT CENTRE', 'ESPACE RELAT°', 'PROV PASSE RELAT°', 'PASSE APRÈS RELAT°', 'PASSE FIN RELAT°', 'BALL TOUCHE CPA DEF', 'ACTION SUBIS CPA DEF', 'BUT CONTRE CPA DEF']
 PHASES = {"PRESS BH", "CENTRE", "RELATION M/A", "CPA DEF"}
-GREEN = "#287A4A"
-DARK_GREEN = "#17452D"
-ORANGE = "#E8751A"
-INK = "#1F2C25"
-LIGHT = "#F4F7F3"
+GREEN = "#BD1935"
+DARK_GREEN = "#212126"
+ORANGE = "#303035"
+INK = "#202024"
+LIGHT = "#FAF9F9"
 
 st.markdown(
     f"""
     <style>
       .stApp {{ background: {LIGHT}; color: {INK}; }}
-      [data-testid="stSidebar"] {{ background: #E8EFE8; }}
+      [data-testid="stSidebar"] {{ background: #F0EDEE; }}
       h1, h2, h3 {{ color: {DARK_GREEN}; }}
       [data-testid="stMetric"] {{
-        background: white; border: 1px solid #DCE6DC; border-radius: 14px;
+        background: white; border: 1px solid #DED9DA; border-radius: 14px;
         padding: 14px 18px; box-shadow: 0 2px 8px rgba(20,50,30,.05);
       }}
-      [data-testid="stMetricLabel"] {{ color: #64746A; }}
+      [data-testid="stMetricLabel"] {{ color: #59565B; }}
       .note {{ color: #65756B; font-size: .9rem; }}
     </style>
     """,
@@ -45,33 +48,45 @@ st.markdown(
 )
 
 
+def match_tables(data, filename):
+    if Path(filename).suffix.lower() == ".csv":
+        try:
+            content = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            content = data.decode("cp1252")
+        from io import StringIO
+        frame = pd.read_csv(StringIO(content), sep=None, engine="python", dtype="string")
+        yield Path(filename).stem, frame
+    else:
+        with pd.ExcelFile(BytesIO(data), engine="openpyxl") as book:
+            for sheet in book.sheet_names:
+                if sheet.strip().casefold() != "rapport" and ">" not in sheet:
+                    yield sheet, book.parse(sheet)
+
+
 @st.cache_data(show_spinner=False)
 def load_workbook(data: bytes, filename: str):
     matches = {}
     warnings = []
-    with pd.ExcelFile(BytesIO(data), engine="openpyxl") as book:
-        for sheet in book.sheet_names:
-            if sheet.strip().casefold() == "rapport" or ">" in sheet:
-                continue
-            frame = book.parse(sheet)
-            frame.columns = [str(c).replace("\xa0", " ").strip().upper() for c in frame.columns]
-            if "PHASE" not in frame or not set(MATCH_COLUMNS[1:]).intersection(frame.columns):
-                warnings.append(f"{sheet} ignoré (colonnes de codage absentes).")
-                continue
-            for column in frame.columns:
-                frame[column] = frame[column].astype("string").str.strip().replace("", pd.NA)
-            frame = frame.loc[frame["PHASE"].isin(PHASES)].copy()
-            if frame.empty:
-                warnings.append(f"{sheet} ne contient aucune phase reconnue.")
-                continue
-            names = frame["MATCH"].dropna().unique() if "MATCH" in frame else []
-            if len(names) > 1:
-                warnings.append(f"{sheet} ignoré (plusieurs matchs dans la même feuille).")
-                continue
-            generic = sheet.casefold().startswith(("feuil", "sheet"))
-            name = names[0] if len(names) else (Path(filename).stem if generic else sheet)
-            frame["MATCH"] = name
-            matches[str(name).casefold()] = frame.reindex(columns=["MATCH", "PHASE", *MATCH_COLUMNS])
+    for sheet, frame in match_tables(data, filename):
+        frame.columns = [str(c).replace("\xa0", " ").strip().upper() for c in frame.columns]
+        if "PHASE" not in frame or not set(MATCH_COLUMNS[1:]).intersection(frame.columns):
+            warnings.append(f"{sheet} ignoré (colonnes de codage absentes).")
+            continue
+        for column in frame.columns:
+            frame[column] = frame[column].astype("string").str.strip().replace("", pd.NA)
+        frame = frame.loc[frame["PHASE"].isin(PHASES)].copy()
+        if frame.empty:
+            warnings.append(f"{sheet} ne contient aucune phase reconnue.")
+            continue
+        names = frame["MATCH"].dropna().unique() if "MATCH" in frame else []
+        if len(names) > 1:
+            warnings.append(f"{sheet} ignoré (plusieurs matchs dans la même feuille).")
+            continue
+        generic = sheet.casefold().startswith(("feuil", "sheet"))
+        name = names[0] if len(names) else (Path(filename).stem if generic else sheet)
+        frame["MATCH"] = name
+        matches[str(name).casefold()] = frame.reindex(columns=["MATCH", "PHASE", *MATCH_COLUMNS])
     return matches, warnings
 
 
@@ -104,7 +119,7 @@ def pitch_figure(title: str, height: int = 720) -> go.Figure:
         height=height,
         margin=dict(l=8, r=8, t=48, b=8),
         paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="#3A8A53",
+        plot_bgcolor="#313136",
         showlegend=False,
         hoverlabel=dict(bgcolor="white", font_color=INK),
         xaxis=dict(range=[-2, 102], visible=False, fixedrange=True),
@@ -192,14 +207,14 @@ def pct(n, total):
 
 
 def map_frame(title, height):
-    return [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -16 908 {height+24}" role="img" aria-label="{title}" style="width:100%;height:auto;background:#122e33;border-radius:12px;font-family:system-ui,sans-serif">']
+    return [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -16 908 {height+24}" role="img" aria-label="{title}" style="width:100%;height:auto;background:#19191E;border-radius:12px;font-family:system-ui,sans-serif">']
 
 
 def field_lines(height, area_depth, box_depth):
-    return (f'<g fill="none" stroke="#adc9c6" stroke-width="2.4" opacity=".8">'
+    return (f'<g fill="none" stroke="#CBC8CD" stroke-width="2.4" opacity=".8">'
             f'<rect width="900" height="{height}"/><path d="M180 0 V{area_depth} H720 V0 '
             f'M360 0 V{box_depth} H540 V0 M413 0 V-10 H487 V0"/></g>'
-            f'<circle cx="450" cy="{area_depth * 0.6}" r="3" fill="#adc9c6"/>')
+            f'<circle cx="450" cy="{area_depth * 0.6}" r="3" fill="#CBC8CD"/>')
 
 
 def map_text(x, y, value, size, color, weight=500):
@@ -220,12 +235,12 @@ def pressing_haut(actions):
             middle = x + width / 2
             cy = y + 97
             radius = 30 + 42 * math.sqrt(n / max(1, counts.max())) if n else 30
-            parts.append(f'<rect x="{x}" y="{y}" width="{width}" height="230" fill="none" stroke="#416065" stroke-dasharray="6 7"/>')
+            parts.append(f'<rect x="{x}" y="{y}" width="{width}" height="230" fill="none" stroke="#666269" stroke-dasharray="6 7"/>')
             percent = pct(n, len(actions))
-            labels.extend([f'<circle cx="{middle}" cy="{cy}" r="{radius:.2f}" fill="#215859" stroke="#7ee0c3" stroke-width="2"/>',
+            labels.extend([f'<circle cx="{middle}" cy="{cy}" r="{radius:.2f}" fill="#9D1530" stroke="#FFB6C2" stroke-width="2"/>',
                            map_text(middle, cy+12, n, 35, "#ffffff", 750),
-                           map_text(middle, y+191, percent, 23, "#bdeadc", 600),
-                           map_text(x+37, y+30, zone, 18, "#b1cdca", 650)])
+                           map_text(middle, y+191, percent, 23, "#FFFFFF", 600),
+                           map_text(x+37, y+30, zone, 18, "#DCD9DB", 650)])
     return "".join(parts + [field_lines(height, 230, 46)] + labels + ["</svg>"])
 
 
@@ -247,8 +262,10 @@ def centres_offensifs(attempts):
             rate = pct(r, n)
             transform = 'translate(900 0) scale(-1 1)' if side == "D" else ""
             x = 900 - x if side == "D" else x
-            accent = {1: "#ffd48a", 2: "#a9c5d5", 3: "#fc9d91", 4: "#80cbb8"}[number]
-            parts.append(f'<g><title>{zone} · {r} reçus sur {n} tentés</title><polygon points="{polygon}" transform="{transform}" fill="{accent}" fill-opacity=".12" stroke="{accent}" stroke-width="1.5"/>')
+            accent = {1: "#FF7990", 2: "#EEEEEE", 3: "#FFADB8", 4: "#C2BDC4"}[number]
+            types = attempts.loc[attempts["ZONE CENTRE"].eq(zone), "TYPE CENTRE"].fillna("Non renseigné").value_counts()
+            detail = "&#10;".join(f"{escape(str(label))} · {value}" for label, value in types.items()) or "Aucune tentative"
+            parts.append(f'<g><title>{zone} · {r} reçus sur {n} tentés&#10;{detail}</title><polygon points="{polygon}" transform="{transform}" fill="{accent}" fill-opacity=".12" stroke="{accent}" stroke-width="1.5"/>')
             bar_width = 60 * r / n if n else 0
             parts.extend([map_text(x, bottom-109, f"{r}/{n}", 28, "#ffffff", 750),
                           map_text(x, bottom-89, "reçus / tentés", 12, "#d5e5e3"),
@@ -337,7 +354,8 @@ col1, col2 = st.columns([1, 12])
 
 with col1:
     # Remplacez "logo_club.png" par le chemin de votre image ou une URL
-    st.image("logo_fca.png", width=60)
+    if LOGO.is_file():
+        st.image(str(LOGO), width=60)
 
 with col2:
     st.title("Rapport de match — PDJ U19N")
@@ -346,11 +364,11 @@ st.caption("Tableau de bord interactif • les couleurs et les terrains reprenne
 
 with st.sidebar:
     st.header("Données et filtres")
-    uploaded = st.file_uploader("Ajouter des classeurs de match", type=["xlsx"], accept_multiple_files=True)
-    st.caption("Un onglet par match. Un import portant le même nom de match remplace les données précédentes.")
+    uploaded = st.file_uploader("Ajouter des fichiers de match", type=["xlsx", "csv"], accept_multiple_files=True)
+    st.caption("Un onglet Excel ou un CSV par match. Un import portant le même nom de match remplace les données précédentes.")
 
 matches = {}
-sources = [(path.name, path) for path in [DEFAULT_BOOK, *sorted((APP_DIR / "matchs").glob("*.xlsx"))] if path.is_file() and not path.name.startswith("~$")]
+sources = [(path.name, path) for path in [DEFAULT_BOOK, *sorted((APP_DIR / "matchs").glob("*"))] if path.is_file() and path.suffix.lower() in {".xlsx", ".csv"} and not path.name.startswith("~$")]
 sources.extend((file.name, file) for file in uploaded)
 for filename, source in sources:
     try:
@@ -396,6 +414,9 @@ with tab_press:
     with left:
         st.subheader("Pressing haut")
         st.markdown(pressing_haut(press), unsafe_allow_html=True)
+        zone_rank = press["ZONE PRESS"].value_counts().reindex([f"Z{i}" for i in range(10, 19)], fill_value=0).sort_values(ascending=False, kind="stable")
+        with st.expander("Zones par nombre d’actions"):
+            st.dataframe(zone_rank.rename("Actions").rename_axis("Zone").reset_index(), hide_index=True)
         st.caption("But adverse en haut · Nombre d’actions et part de toutes les séquences de pressing sélectionnées.")
     with right:
         st.subheader("Passes récupérées")
@@ -406,7 +427,9 @@ with tab_press:
         rec_values.append(max(0, coded_zones - sum(rec_values)))
         rec_df = pd.DataFrame({"Issue": rec_labels, "Actions": rec_values})
         rec_df["Part"] = rec_df["Actions"].div(max(1, len(press)))
-        fig = px.bar(rec_df, x="Actions", y="Issue", orientation="h", text="Actions", color="Actions", color_continuous_scale="Blues")
+        fig = px.bar(rec_df, x="Actions", y="Issue", orientation="h", text="Actions", color="Actions", color_continuous_scale=["#B75A6B","#AD102C"])
+        fig.update_yaxes(categoryorder="total ascending")
+        fig.update_xaxes(range=[0,max(1,max(rec_values))*1.22])
         fig.update_traces(textposition="outside", hovertemplate="%{y}<br>%{x} actions<extra></extra>")
         fig.update_layout(height=300, margin=dict(l=8, r=8, t=12, b=8), coloraxis_showscale=False, plot_bgcolor="white", paper_bgcolor="white", xaxis_title="Actions", yaxis_title="")
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
@@ -416,16 +439,19 @@ with tab_press:
         st.subheader("Passes reçues")
         recep = press.get("RECEV PRESS", pd.Series(dtype="string"))
         received_rows = [{"Direction": direction, "Passes reçues": safe_count(recep, code)} for direction, code in [("AV", "Recev AV"), ("NE", "Recev NE"), ("AR", "Recev AR")]]
-        received_df = pd.DataFrame(received_rows)
-        received_fig = px.bar(received_df, x="Direction", y="Passes reçues", text="Passes reçues", color="Passes reçues", color_continuous_scale="Greens")
-        received_fig.update_traces(textposition="outside", hovertemplate="Direction %{x}<br>%{y} passes reçues<extra></extra>")
+        received_df = pd.DataFrame(received_rows).sort_values("Passes reçues", ascending=False, kind="stable")
+        received_fig = px.bar(received_df, x="Direction", y="Passes reçues", text="Passes reçues", color="Passes reçues", color_continuous_scale=["#B75A6B","#AD102C"])
+        received_fig.update_yaxes(range=[0, max(1, received_df["Passes reçues"].max()) * 1.24])
+        received_fig.update_traces(cliponaxis=False, textangle=0, textposition="outside", hovertemplate="Direction %{x}<br>%{y} passes reçues<extra></extra>")
         received_fig.update_layout(height=280, margin=dict(l=8, r=8, t=10, b=8), coloraxis_showscale=False, plot_bgcolor="white", paper_bgcolor="white", yaxis_title="", xaxis_title="Direction de la passe")
         st.plotly_chart(received_fig, use_container_width=True, config={"displayModeBar": False})
     with right_stats:
         st.subheader("Créations obtenues")
         creations = press.get("CREAT° PRESS", pd.Series(dtype="string"))
         creation_df = pd.DataFrame([{"Création": label, "Actions": safe_count(creations, label)} for label in ["Danger", "Occasion"]])
-        creation_fig = px.bar(creation_df, x="Actions", y="Création", orientation="h", text="Actions", color="Création", color_discrete_map={"Danger": "#E8751A", "Occasion": "#C74343"})
+        creation_fig = px.bar(creation_df, x="Actions", y="Création", orientation="h", text="Actions", color="Création", color_discrete_map={"Danger": "#303035", "Occasion": "#C74343"})
+        creation_fig.update_yaxes(categoryorder="total ascending")
+        creation_fig.update_xaxes(range=[0,max(1,creation_df["Actions"].max())*1.22])
         creation_fig.update_traces(textposition="outside", hovertemplate="%{y}<br>%{x} actions créées<extra></extra>")
         creation_fig.update_layout(height=280, margin=dict(l=8, r=8, t=10, b=8), showlegend=False, plot_bgcolor="white", paper_bgcolor="white", xaxis_title="Actions", yaxis_title="")
         st.plotly_chart(creation_fig, use_container_width=True, config={"displayModeBar": False})
@@ -446,7 +472,7 @@ with tab_rel:
     with rright:
         st.subheader("Espaces codés")
         space_summary = pd.DataFrame([{"Espace": space, "Passes": safe_count(relations.get("ESPACE RELAT°"), space)} for space in space_values])
-        space_chart = px.bar(space_summary, x="Passes", y="Espace", orientation="h", text="Passes", color="Espace", color_discrete_map={"Couloir": "#287A4A", "Interligne": "#E1A92F", "Profondeur": "#E8751A"})
+        space_chart = px.bar(space_summary, x="Passes", y="Espace", orientation="h", text="Passes", color="Espace", color_discrete_map={"Couloir": "#BD1935", "Interligne": "#747179", "Profondeur": "#303035"})
         space_chart.update_traces(textposition="outside", hovertemplate="%{y}<br>%{x} relations<extra></extra>")
         space_chart.update_layout(height=300, margin=dict(l=8, r=8, t=8, b=8), showlegend=False, plot_bgcolor="white", paper_bgcolor="white", xaxis_title="Relations M/A", yaxis_title="")
         st.plotly_chart(space_chart, use_container_width=True, config={"displayModeBar": False})
@@ -498,23 +524,31 @@ with tab_centres:
         sides = center_attempts["ZONE CENTRE"].astype("string").str[-1].map({"G": "Gauche", "D": "Droit"})
         type_frame = pd.DataFrame({"Type": type_col, "Reçu": received, "Couloir": sides, "But": goals_col.eq("BUT").fillna(False)})
         type_frame = type_frame.dropna(subset=["Type"])
+        type_frame["Zone"] = center_attempts["ZONE CENTRE"]
+        family_names = {"sol": "Sol", "aerien": "Aérien", "aérien": "Aérien", "pique": "Piqué", "piqué": "Piqué"}
+        families = type_frame["Type"].str.lower().str.split().str[0].map(family_names).fillna("Autres") if len(type_frame) else pd.Series(index=type_frame.index, dtype="string")
+        family = st.selectbox("Famille de centre", ["Toutes les familles", *sorted(families.unique())])
+        if family != "Toutes les familles":
+            type_frame = type_frame.loc[families.eq(family)]
         if type_frame.empty:
             st.info("Aucun type de centre n’est renseigné pour cette sélection.")
         else:
             summary = type_frame.groupby(["Type", "Couloir"], as_index=False).agg(Tentés=("Type", "size"), Reçus=("Reçu", "sum"), Buts=("But", "sum"))
             summary["Taux de réception"] = summary["Reçus"] / summary["Tentés"]
-            chart = px.bar(summary, x="Tentés", y="Type", orientation="h", color="Couloir", barmode="group", text="Tentés", color_discrete_map={"Gauche": "#287A4A", "Droit": "#E8751A"}, hover_data={"Tentés": True, "Reçus": True, "Taux de réception": ":.2%", "Buts": True})
+            chart = px.bar(summary, x="Tentés", y="Type", orientation="h", color="Couloir", barmode="group", text="Tentés", color_discrete_map={"Gauche": "#BD1935", "Droit": "#303035"}, hover_data={"Tentés": True, "Reçus": True, "Taux de réception": ":.2%", "Buts": True})
             chart.update_layout(height=480, margin=dict(l=16, r=52, t=8, b=8), plot_bgcolor="white", paper_bgcolor="white", xaxis_title="Centres tentés", yaxis_title="", legend_title="Couloir")
             chart.update_traces(textangle=0, textposition="outside", cliponaxis=False)
             chart.update_yaxes(tickangle=0, automargin=True)
             chart.update_xaxes(tickangle=0, range=[0, summary["Tentés"].max()*1.15+1])
             st.plotly_chart(chart, use_container_width=True, config={"displayModeBar": False})
             st.subheader("Types de centre à l’origine des buts")
-            goals_summary = summary[summary["Buts"].gt(0)].copy()
+            by_zone = type_frame.groupby(["Type", "Couloir", "Zone"], as_index=False).agg(Tentés=("Type","size"), Reçus=("Reçu","sum"), Buts=("But","sum"))
+            goals_summary = by_zone.loc[by_zone["Buts"].gt(0)].copy()
+            goals_summary["Type et zone"] = goals_summary["Type"] + " · " + goals_summary["Zone"]
             if goals_summary.empty:
                 st.info("Aucun but n’est codé pour cette sélection.")
             else:
-                goals_chart = px.bar(goals_summary, x="Buts", y="Type", orientation="h", color="Couloir", barmode="group", text="Buts", color_discrete_map={"Gauche": "#287A4A", "Droit": "#E8751A"}, hover_data={"Tentés": True, "Reçus": True, "Buts": True})
+                goals_chart = px.bar(goals_summary, x="Buts", y="Type et zone", orientation="h", color="Couloir", barmode="group", text="Buts", color_discrete_map={"Gauche": "#BD1935", "Droit": "#303035"}, hover_data={"Tentés": True, "Reçus": True, "Buts": True})
                 goals_chart.update_layout(height=340, margin=dict(l=8, r=8, t=8, b=8), plot_bgcolor="white", paper_bgcolor="white", xaxis_title="Buts", yaxis_title="", legend_title="Couloir")
                 st.plotly_chart(goals_chart, use_container_width=True, config={"displayModeBar": False})
 
@@ -540,7 +574,7 @@ with tab_cpa:
     with right:
         st.subheader("Issues des ballons")
         outcome_df = pd.DataFrame(outcomes, columns=["Issue", "CPA"])
-        chart = px.bar(outcome_df, x="CPA", y="Issue", orientation="h", text="CPA", color="Issue", color_discrete_sequence=["#2E8B57", "#78A85A", "#E8751A", "#9AA79D"])
+        chart = px.bar(outcome_df, x="CPA", y="Issue", orientation="h", text="CPA", color="Issue", color_discrete_sequence=["#C5213D", "#873449", "#303035", "#989599"])
         chart.update_traces(textposition="outside", hovertemplate="%{y}<br>%{x} CPA<extra></extra>")
         chart.update_layout(height=340, margin=dict(l=8, r=8, t=12, b=8), showlegend=False, plot_bgcolor="white", paper_bgcolor="white", xaxis_title="CPA", yaxis_title="")
         st.plotly_chart(chart, use_container_width=True, config={"displayModeBar": False})
