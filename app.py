@@ -333,7 +333,7 @@ def blank_pitch_note(message: str) -> go.Figure:
 
 
 # Créer deux colonnes : une petite pour le logo, une grande pour le titre
-col1, col2 = st.columns([1, 8])
+col1, col2 = st.columns([1, 12])
 
 with col1:
     # Remplacez "logo_club.png" par le chemin de votre image ou une URL
