@@ -172,17 +172,55 @@ def rate_color(rate: float) -> str:
     return f"rgb({rgb[0]},{rgb[1]},{rgb[2]})"
 
 
+def map_frame(title, height):
+    return [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -16 908 {height+24}" role="img" aria-label="{title}" style="width:100%;height:auto;background:#f2f6f5;border-radius:12px;font-family:system-ui,sans-serif">']
+
+
+def field_lines(height, area_depth, box_depth):
+    return (f'<g fill="none" stroke="#264651" stroke-width="2.4" opacity=".8">'
+            f'<rect width="900" height="{height}"/><path d="M180 0 V{area_depth} H720 V0 '
+            f'M360 0 V{box_depth} H540 V0 M413 0 V-10 H487 V0"/></g>'
+            f'<circle cx="450" cy="{area_depth * 0.6}" r="3" fill="#264651"/>')
+
+
+def map_text(x, y, value, size, color, weight=500):
+    return (f'<text x="{x}" y="{y}" text-anchor="middle" fill="{color}" '
+            f'font-size="{size}" font-weight="{weight}">{value}</text>')
+
+
+def pressing_haut(actions):
+    height = 690
+    parts = map_frame("Pressing dans la moitié adverse", height)
+    counts = actions["ZONE PRESS"].value_counts()
+    labels = []
+    for row, first in enumerate([16, 13, 10]):
+        for col, (x, width) in enumerate([(0, 270), (270, 360), (630, 270)]):
+            zone = f"Z{first + col}"
+            n = int(counts.get(zone, 0))
+            y = row * 230
+            palette = [("#639ec4", "#297895"), ("#afcfe0", "#78bdd0"), ("#dcebf1", "#b2dbe5")]
+            fill = palette[row][col == 1]
+            ink = "white" if row == 0 and col == 1 else "#123444"
+            parts.append(f'<rect x="{x}" y="{y}" width="{width}" height="230" fill="{fill}" stroke="#f4f8fa" stroke-width="2"/>')
+            middle = x + width / 2
+            percent = f"{100*n/len(actions):.0f} %" if len(actions) else "—"
+            labels.extend([map_text(middle, y+92, n, 53, ink, 750),
+                           map_text(middle, y+137, percent, 29, ink),
+                           map_text(middle, y+198, zone, 23, ink, 700)])
+    return "".join(parts + [field_lines(height, 230, 46)] + labels + ["</svg>"])
+
+
 def centres_offensifs(attempts):
     counts = attempts["ZONE CENTRE"].value_counts()
     received = attempts.loc[attempts["RECEP CENTRE"].eq("Centre recu"), "ZONE CENTRE"].value_counts()
     # Coordonnées du schéma de référence, de la ligne de but vers le bas.
     shapes = [
-        (4, "0,0 90,0 90,416 0,416", "#151515", "white", 45, 416),
-        (2, "90,0 180,0 180,208 90,208", "#c3c3c3", "#151515", 135, 208),
-        (1, "180,0 270,0 270,234 180,234", "#ffda80", "#151515", 225, 234),
-        (3, "90,208 180,208 180,234 270,234 270,416 90,416", "#d92229", "white", 180, 416),
+        (4, "0,0 90,0 90,416 0,416", "#233642", "white", 45, 416),
+        (2, "90,0 180,0 180,208 90,208", "#c9d3d5", "#151515", 135, 208),
+        (1, "180,0 270,0 270,234 180,234", "#f5d485", "#151515", 225, 234),
+        (3, "90,208 180,208 180,234 270,234 270,416 90,416", "#ac3746", "white", 180, 416),
     ]
-    parts = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -14 904 432" role="img" aria-label="Centres par zone offensive" style="width:100%;height:auto;background:white;font-family:sans-serif">']
+    parts = map_frame("Centres par zone offensive", 416)
     for side in ["G", "D"]:
         for number, polygon, color, ink, x, bottom in shapes:
             zone = f"C{number}{side}"
@@ -191,11 +229,12 @@ def centres_offensifs(attempts):
             transform = 'translate(900 0) scale(-1 1)' if side == "D" else ""
             x = 900 - x if side == "D" else x
             parts.append(f'<g><title>{zone} · {r} reçus sur {n} tentés</title><polygon points="{polygon}" transform="{transform}" fill="{color}"/>')
-            for offset, label in [(98, f"{n} tentés"), (72, f"{r} reçus"), (46, rate), (13, zone)]:
-                weight = 700 if offset == 13 else 500
-                parts.append(f'<text x="{x}" y="{bottom-offset}" text-anchor="middle" fill="{ink}" font-size="16" font-weight="{weight}">{label}</text>')
+            parts.extend([map_text(x, bottom-116, f"{r}/{n}", 28, ink, 750),
+                          map_text(x, bottom-94, "reçus / tentés", 12, ink),
+                          map_text(x, bottom-57, rate, 20, ink, 600),
+                          map_text(x, bottom-16, zone, 15, ink, 750)])
             parts.append('</g>')
-    parts.append('<g fill="none" stroke="#262626" stroke-width="2"><rect width="900" height="416"/><path d="M180 0 V234 H720 V0 M360 0 V53 H540 V0 M420 0 V-10 H480 V0"/></g><circle cx="450" cy="138" r="3" fill="#262626"/></svg>')
+    parts.extend([field_lines(416, 234, 53), "</svg>"])
     return "".join(parts)
 
 
@@ -303,12 +342,9 @@ tab_press, tab_rel, tab_centres, tab_cpa = st.tabs(
 with tab_press:
     left, right = st.columns([1.05, 0.95], gap="large")
     with left:
-        press_zones = [["Z10", "Z11", "Z12"], ["Z13", "Z14", "Z15"], ["Z16", "Z17", "Z18"]]
-        st.plotly_chart(
-            heatmap_pitch(press, "ZONE PRESS", press_zones, "Blues", len(press), "Zones de pressing", "des séquences PRESS BH"),
-            use_container_width=True,
-            config={"displayModeBar": False},
-        )
+        st.subheader("Pressing haut")
+        st.markdown(pressing_haut(press), unsafe_allow_html=True)
+        st.caption("But adverse en haut · Nombre d’actions et part de toutes les séquences de pressing sélectionnées.")
     with right:
         st.subheader("Après le pressing")
         recoveries = press.get("RECUP PRESS", pd.Series(dtype="string"))
