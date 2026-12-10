@@ -261,39 +261,59 @@ def centres_offensifs(attempts):
     return "".join(parts)
 
 
-def relation_pitch(relations: pd.DataFrame) -> go.Figure:
+def pass_target(space, direction, x, y):
+    if space == "Interligne":
+        # Axe longitudinal incliné vers le centre; NE suit sa normale.
+        tilt = (30 - y) / 42
+        if direction == "Jeu NE":
+            side = 1 if y < 30 else -1
+            return x - side * 8 * tilt, y + side * 8
+        length = 22 if direction == "Jeu AV" else -min(12, (x - 6) * .75)
+        return x + length, y + length * tilt
+    if space == "Couloir":
+        dx = {"Jeu AV": 25, "Jeu NE": 0, "Jeu AR": -9}[direction]
+        return x + dx, 55
+    return {"Jeu AV": 88, "Jeu NE": 56, "Jeu AR": 6}[direction], y + {"Jeu AV": 6, "Jeu NE": 0, "Jeu AR": -5}[direction]
+
+
+def relation_pitch(relations: pd.DataFrame, mode: str) -> go.Figure:
     fig = pitch_figure("Poste du passeur → sens de la passe", height=650)
     roles = ["DL", "DC", "MDC"]
     directions = ["Jeu AV", "Jeu NE", "Jeu AR"]
     source_points = {"DL": (13, 8), "DC": (13, 40), "MDC": (35, 24)}
     target_x = {"Jeu AV": 88, "Jeu NE": 56, "Jeu AR": 6}
-    y_offset = {"Jeu AV": 6, "Jeu NE": 0, "Jeu AR": -5}
-    volumes = {}
-    for role in roles:
-        for direction in directions:
-            subset = relations[relations["PROV PASSE RELAT°"].eq(role) & relations["PASSE APRÈS RELAT°"].eq(direction)]
-            total = len(subset)
-            success = safe_count(subset.get("PASSE FIN RELAT°"), "Passe reussie")
-            missed = safe_count(subset.get("PASSE FIN RELAT°"), "Passe manquee")
-            volumes[(role, direction)] = (total, success, missed)
-    max_volume = max((value[0] for value in volumes.values()), default=1) or 1
-    for (role, direction), (total, success, missed) in sorted(volumes.items(), key=lambda item: item[1][0]):
-        if total == 0:
-            continue
+    detailed = mode == "Tous les espaces détaillés"
+    spaces = ["Profondeur", "Interligne", "Couloir"] if detailed else [mode]
+    patterns = {"Profondeur": "solid", "Interligne": "dash", "Couloir": "dot"}
+    flows = []
+    for space in spaces:
+        rows = relations if not detailed else relations[relations["ESPACE RELAT°"].eq(space)]
+        for (role, direction), group in rows.groupby(["PROV PASSE RELAT°", "PASSE APRÈS RELAT°"]):
+            if role in roles and direction in directions:
+                flows.append((len(group), role, direction, space,
+                              safe_count(group["PASSE FIN RELAT°"], "Passe reussie"),
+                              safe_count(group["PASSE FIN RELAT°"], "Passe manquee")))
+    max_volume = max((flow[0] for flow in flows), default=1)
+    for total, role, direction, space, success, missed in sorted(flows):
         x0, y0 = source_points[role]
-        x1, y1 = target_x[direction], y0 + y_offset[direction]
+        x1, y1 = pass_target(space, direction, x0, y0)
+        symbol = {"Jeu AV": "triangle-right", "Jeu NE": "diamond", "Jeu AR": "triangle-left"}[direction]
+        angle = 0
+        if space in ("Couloir", "Interligne"):
+            symbol = "triangle-up"
+            angle = math.degrees(math.atan2(x1 - x0, y1 - y0))
         rate = success / total
         width = 1.5 + 5.2 * math.sqrt(total / max_volume)
         fig.add_trace(go.Scatter(
             x=[x0, x1], y=[y0, y1], mode="lines+markers",
-            line=dict(color=rate_color(rate), width=width),
-            marker=dict(size=[7, 12 + 5 * total / max_volume], symbol=["circle", {"Jeu AV": "triangle-right", "Jeu NE": "diamond", "Jeu AR": "triangle-left"}[direction]], color=["white", rate_color(rate)], line=dict(color=rate_color(rate), width=1)),
-            hovertemplate=f"Passeur : {role}<br>Sens : {direction.replace('Jeu ', '')}<br>Total : {total}<br>Réussies : {success}<br>Manquées : {missed}<br>Taux de réussite : {rate:.2%}<extra></extra>",
+            line=dict(color=rate_color(rate), width=width, dash=patterns[space] if detailed else "solid"),
+            marker=dict(size=[7, 12 + 5 * total / max_volume], symbol=["circle", symbol], angle=[0, angle], color=["white", rate_color(rate)], line=dict(color=rate_color(rate), width=1)),
+            hovertemplate=f"{space}<br>Passeur : {role}<br>Sens : {direction.replace('Jeu ', '')}<br>Total : {total}<br>Réussies : {success}<br>Manquées : {missed}<br>Taux de réussite : {rate:.2%}<extra></extra>",
             showlegend=False,
         ))
     for role, (x, y) in source_points.items():
         fig.add_annotation(x=x, y=y + 4, text=f"<b>{role}</b>", showarrow=False, font=dict(color="white", size=12), bgcolor="rgba(23,69,45,.85)", borderpad=3)
-    for direction, x in target_x.items():
+    for direction, x in (target_x.items() if mode in ("Tous les espaces", "Profondeur") else []):
         fig.add_annotation(x=x, y=55, text=direction.replace("Jeu ", ""), showarrow=False, font=dict(color="white", size=11), bgcolor="rgba(23,69,45,.75)", borderpad=3)
     add_pitch_lines(fig)
     return fig
@@ -402,11 +422,15 @@ with tab_press:
 with tab_rel:
     st.caption("Les flèches gardent le poste du passeur et le sens AV / NE / AR. Leur épaisseur indique le volume et leur couleur le taux de réussite.")
     space_values = ["Couloir", "Interligne", "Profondeur"]
-    pitch_space = st.selectbox("Espace de la relation affiché sur le terrain", ["Tous les espaces"] + space_values)
-    relation_plot = relations if pitch_space == "Tous les espaces" else relations[relations["ESPACE RELAT°"].eq(pitch_space)]
+    pitch_space = st.selectbox("Espace de la relation affiché sur le terrain", ["Tous les espaces"] + space_values + ["Tous les espaces détaillés"])
+    relation_plot = relations if pitch_space in ("Tous les espaces", "Tous les espaces détaillés") else relations[relations["ESPACE RELAT°"].eq(pitch_space)]
     rleft, rright = st.columns([1.05, 0.75], gap="large")
     with rleft:
-        st.plotly_chart(relation_pitch(relation_plot), use_container_width=True, config={"displayModeBar": False})
+        st.plotly_chart(relation_pitch(relation_plot, pitch_space), use_container_width=True, config={"displayModeBar": False})
+        if pitch_space == "Tous les espaces détaillés":
+            st.caption("Trait plein · Profondeur　– – Interligne　··· Couloir")
+        if pitch_space in ("Couloir", "Tous les espaces détaillés"):
+            st.caption("La touche du haut représente les deux couloirs, le côté réel étant inconnu.")
         st.caption("Flèches schématiques : le poste receveur et les coordonnées exactes ne sont pas codés.")
     with rright:
         st.subheader("Espaces codés")
@@ -415,7 +439,7 @@ with tab_rel:
         space_chart.update_traces(textposition="outside", hovertemplate="%{y}<br>%{x} relations<extra></extra>")
         space_chart.update_layout(height=300, margin=dict(l=8, r=8, t=8, b=8), showlegend=False, plot_bgcolor="white", paper_bgcolor="white", xaxis_title="Relations M/A", yaxis_title="")
         st.plotly_chart(space_chart, use_container_width=True, config={"displayModeBar": False})
-        if pitch_space == "Tous les espaces":
+        if pitch_space in ("Tous les espaces", "Tous les espaces détaillés"):
             st.info("Le côté gauche/droit du couloir n’est pas précisé dans le codage.")
         else:
             st.metric(f"Relations en {pitch_space.lower()}", len(relation_plot))
