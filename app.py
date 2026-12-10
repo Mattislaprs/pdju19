@@ -19,7 +19,8 @@ st.set_page_config(
 
 APP_DIR = Path(__file__).parent
 DEFAULT_BOOK = APP_DIR / "PDJ_U19N_Rapport_amelioré.xlsx"
-SHEET = "J1 > J7"
+MATCH_COLUMNS = ['SEQ N°', 'ZONE PRESS', 'RECUP PRESS', 'RECEV PRESS', 'CREAT° PRESS', 'ZONE CENTRE', 'TAKE CENTRE', 'TYPE CENTRE', 'RECEP CENTRE', 'BUT CENTRE', 'ESPACE RELAT°', 'PROV PASSE RELAT°', 'PASSE APRÈS RELAT°', 'PASSE FIN RELAT°', 'BALL TOUCHE CPA DEF', 'ACTION SUBIS CPA DEF', 'BUT CONTRE CPA DEF']
+PHASES = {"PRESS BH", "CENTRE", "RELATION M/A", "CPA DEF"}
 GREEN = "#287A4A"
 DARK_GREEN = "#17452D"
 ORANGE = "#E8751A"
@@ -45,19 +46,33 @@ st.markdown(
 
 
 @st.cache_data(show_spinner=False)
-def load_workbook(data: bytes) -> pd.DataFrame:
-    book = pd.ExcelFile(BytesIO(data), engine="openpyxl")
-    if SHEET not in book.sheet_names:
-        raise ValueError(f"La feuille « {SHEET} » est introuvable dans ce classeur.")
-    frame = pd.read_excel(book, sheet_name=SHEET, engine="openpyxl")
-    frame.columns = [str(c).replace("\xa0", " ").strip() for c in frame.columns]
-    for column in frame.columns:
-        if frame[column].dtype == "object" or pd.api.types.is_string_dtype(frame[column]):
-            frame[column] = frame[column].astype("string").str.strip()
-            frame[column] = frame[column].replace({"": pd.NA, "nan": pd.NA, "None": pd.NA})
-    if "PHASE" not in frame or "MATCH" not in frame:
-        raise ValueError("Les colonnes MATCH et PHASE sont nécessaires dans la feuille de synthèse.")
-    return frame
+def load_workbook(data: bytes, filename: str):
+    matches = {}
+    warnings = []
+    with pd.ExcelFile(BytesIO(data), engine="openpyxl") as book:
+        for sheet in book.sheet_names:
+            if sheet.strip().casefold() == "rapport" or ">" in sheet:
+                continue
+            frame = book.parse(sheet)
+            frame.columns = [str(c).replace("\xa0", " ").strip().upper() for c in frame.columns]
+            if "PHASE" not in frame or not set(MATCH_COLUMNS[1:]).intersection(frame.columns):
+                warnings.append(f"{sheet} ignoré (colonnes de codage absentes).")
+                continue
+            for column in frame.columns:
+                frame[column] = frame[column].astype("string").str.strip().replace("", pd.NA)
+            frame = frame.loc[frame["PHASE"].isin(PHASES)].copy()
+            if frame.empty:
+                warnings.append(f"{sheet} ne contient aucune phase reconnue.")
+                continue
+            names = frame["MATCH"].dropna().unique() if "MATCH" in frame else []
+            if len(names) > 1:
+                warnings.append(f"{sheet} ignoré (plusieurs matchs dans la même feuille).")
+                continue
+            generic = sheet.casefold().startswith(("feuil", "sheet"))
+            name = names[0] if len(names) else (Path(filename).stem if generic else sheet)
+            frame["MATCH"] = name
+            matches[str(name).casefold()] = frame.reindex(columns=["MATCH", "PHASE", *MATCH_COLUMNS])
+    return matches, warnings
 
 
 def phase_rows(frame: pd.DataFrame, phase: str) -> pd.DataFrame:
@@ -300,31 +315,29 @@ st.caption("Tableau de bord interactif • les couleurs et les terrains reprenne
 
 with st.sidebar:
     st.header("Données et filtres")
-    uploaded = st.file_uploader("Importer une version mise à jour (.xlsx)", type=["xlsx"])
-    if uploaded is not None:
-        workbook_bytes = uploaded.getvalue()
-        source_label = uploaded.name
-    elif DEFAULT_BOOK.exists():
-        workbook_bytes = DEFAULT_BOOK.read_bytes()
-        source_label = DEFAULT_BOOK.name
-    else:
-        workbook_bytes = None
-        source_label = ""
+    uploaded = st.file_uploader("Ajouter des classeurs de match", type=["xlsx"], accept_multiple_files=True)
+    st.caption("Un onglet par match. Un import portant le même nom de match remplace les données précédentes.")
 
-if workbook_bytes is None:
-    st.error("Le classeur source manque. Place-le à côté de app.py ou importe-le dans la barre latérale.")
+matches = {}
+sources = [(path.name, path) for path in [DEFAULT_BOOK, *sorted((APP_DIR / "matchs").glob("*.xlsx"))] if path.is_file() and not path.name.startswith("~$")]
+sources.extend((file.name, file) for file in uploaded)
+for filename, source in sources:
+    try:
+        content = source.read_bytes() if isinstance(source, Path) else source.getvalue()
+        imported, warnings = load_workbook(content, filename)
+        matches.update(imported)
+        for warning in warnings:
+            st.sidebar.warning(f"{filename} · {warning}")
+    except Exception as error:
+        st.sidebar.error(f"{filename} · Lecture impossible ({error})")
+if not matches:
+    st.info("Ajoute un classeur contenant une feuille de match avec les colonnes de codage.")
     st.stop()
-
-try:
-    data = load_workbook(workbook_bytes)
-except Exception as error:
-    st.error(f"Impossible de lire la feuille « {SHEET} » : {error}")
-    st.stop()
-
-match_names = sorted(data["MATCH"].dropna().astype(str).unique().tolist())
+data = pd.concat(matches.values(), ignore_index=True)
+match_names = data["MATCH"].drop_duplicates().tolist()
 with st.sidebar:
     selected_matches = st.multiselect("Match(s)", match_names, default=match_names)
-    st.caption(f"Source : {source_label} • feuille « {SHEET} »")
+    st.caption(f"{len(match_names)} matchs disponibles")
 
 filtered = data[data["MATCH"].astype(str).isin(selected_matches)].copy()
 if filtered.empty:
@@ -502,4 +515,4 @@ with tab_cpa:
         k3.metric("Combinaisons adverses", safe_count(actions, "Gestion combi adv"))
 
 st.markdown("---")
-st.caption("Le tableau de bord lit la feuille « J1 > J7 » et ne modifie pas le classeur. Le match FCSM J8 partiel n’est pas inclus dans cette feuille de synthèse.")
+st.caption("Source des graphiques · Onglets individuels des matchs sélectionnés.")
