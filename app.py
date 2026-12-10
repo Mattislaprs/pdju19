@@ -12,7 +12,7 @@ import streamlit as st
 
 st.set_page_config(
     page_title="PDJ U19N | Rapport de match",
-    page_icon="logo_FCA.svg",
+    page_icon="logo_FCA.svg.webp",
     layout="wide",
     initial_sidebar_state="expanded",
 )
