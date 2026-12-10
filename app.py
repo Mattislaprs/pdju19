@@ -330,7 +330,18 @@ def blank_pitch_note(message: str) -> go.Figure:
     return fig
 
 
-st.title("⚽ Rapport de match — PDJ U19N")
+
+
+# Créer deux colonnes : une petite pour le logo, une grande pour le titre
+col1, col2 = st.columns([1, 8])
+
+with col1:
+    # Remplacez "logo_club.png" par le chemin de votre image ou une URL
+    st.image("logo_fca.png", width=60)
+
+with col2:
+    st.title("Rapport de match — PDJ U19N")
+
 st.caption("Tableau de bord interactif • les couleurs et les terrains reprennent les quatre parties du rapport.")
 
 with st.sidebar:
