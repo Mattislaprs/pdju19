@@ -398,7 +398,7 @@ with tab_press:
         st.markdown(pressing_haut(press), unsafe_allow_html=True)
         st.caption("But adverse en haut · Nombre d’actions et part de toutes les séquences de pressing sélectionnées.")
     with right:
-        st.subheader("Après le pressing")
+        st.subheader("Passes récupérées")
         recoveries = press.get("RECUP PRESS", pd.Series(dtype="string"))
         rec_labels = ["Récupération AV", "Récupération NE", "Récupération AR", "Perte de balle"]
         rec_values = [safe_count(recoveries, "Recup AV"), safe_count(recoveries, "Recup NE"), safe_count(recoveries, "Recup AR")]
@@ -422,7 +422,7 @@ with tab_press:
         received_fig.update_layout(height=280, margin=dict(l=8, r=8, t=10, b=8), coloraxis_showscale=False, plot_bgcolor="white", paper_bgcolor="white", yaxis_title="", xaxis_title="Direction de la passe")
         st.plotly_chart(received_fig, use_container_width=True, config={"displayModeBar": False})
     with right_stats:
-        st.subheader("Création obtenue")
+        st.subheader("Créations obtenues")
         creations = press.get("CREAT° PRESS", pd.Series(dtype="string"))
         creation_df = pd.DataFrame([{"Création": label, "Actions": safe_count(creations, label)} for label in ["Danger", "Occasion"]])
         creation_fig = px.bar(creation_df, x="Actions", y="Création", orientation="h", text="Actions", color="Création", color_discrete_map={"Danger": "#E8751A", "Occasion": "#C74343"})
@@ -487,7 +487,7 @@ with tab_centres:
     center_metrics[0].metric("Centres tentés", len(center_attempts))
     center_metrics[1].metric("Centres reçus", safe_count(received_col, "Centre recu"))
     center_metrics[2].metric("Buts", safe_count(goals_col, "BUT"))
-    center_metrics[3].metric("Sans centre tenté", safe_count(centres.get("TAKE CENTRE"), "Pas centre"))
+    center_metrics[3].metric("Pas centré", safe_count(centres.get("TAKE CENTRE"), "Pas centre"))
     st.subheader("Centres par zone offensive")
     st.markdown(centres_offensifs(center_attempts), unsafe_allow_html=True)
     st.caption("But adverse en haut · G à gauche, D à droite · Le pourcentage indique la part des centres tentés qui ont été reçus.")
@@ -528,8 +528,8 @@ with tab_cpa:
     outcomes = [
         ("1er ballon", safe_count(balls, "1er ballon")),
         ("2e ballon", safe_count(balls, "2nd ballon")),
-        ("Ballon sorti", safe_count(balls, "ball out")),
-        ("Autre / non renseigné", max(0, cpa_total - coded)),
+        ("Sortant", safe_count(balls, "ball out")),
+        ("Adversaires", max(0, cpa_total - coded)),
     ]
     cpa_metrics = st.columns(4)
     for col, (label, value) in zip(cpa_metrics, outcomes):
