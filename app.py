@@ -172,15 +172,19 @@ def rate_color(rate: float) -> str:
     return f"rgb({rgb[0]},{rgb[1]},{rgb[2]})"
 
 
+def pct(n, total):
+    return f"{100*n/total:.2f} %".replace(".", ",") if total else "—"
+
+
 def map_frame(title, height):
-    return [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -16 908 {height+24}" role="img" aria-label="{title}" style="width:100%;height:auto;background:#f2f6f5;border-radius:12px;font-family:system-ui,sans-serif">']
+    return [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -16 908 {height+24}" role="img" aria-label="{title}" style="width:100%;height:auto;background:#122e33;border-radius:12px;font-family:system-ui,sans-serif">']
 
 
 def field_lines(height, area_depth, box_depth):
-    return (f'<g fill="none" stroke="#264651" stroke-width="2.4" opacity=".8">'
+    return (f'<g fill="none" stroke="#adc9c6" stroke-width="2.4" opacity=".8">'
             f'<rect width="900" height="{height}"/><path d="M180 0 V{area_depth} H720 V0 '
             f'M360 0 V{box_depth} H540 V0 M413 0 V-10 H487 V0"/></g>'
-            f'<circle cx="450" cy="{area_depth * 0.6}" r="3" fill="#264651"/>')
+            f'<circle cx="450" cy="{area_depth * 0.6}" r="3" fill="#adc9c6"/>')
 
 
 def map_text(x, y, value, size, color, weight=500):
@@ -198,15 +202,15 @@ def pressing_haut(actions):
             zone = f"Z{first + col}"
             n = int(counts.get(zone, 0))
             y = row * 230
-            palette = [("#639ec4", "#297895"), ("#afcfe0", "#78bdd0"), ("#dcebf1", "#b2dbe5")]
-            fill = palette[row][col == 1]
-            ink = "white" if row == 0 and col == 1 else "#123444"
-            parts.append(f'<rect x="{x}" y="{y}" width="{width}" height="230" fill="{fill}" stroke="#f4f8fa" stroke-width="2"/>')
             middle = x + width / 2
-            percent = f"{100*n/len(actions):.0f} %" if len(actions) else "—"
-            labels.extend([map_text(middle, y+92, n, 53, ink, 750),
-                           map_text(middle, y+137, percent, 29, ink),
-                           map_text(middle, y+198, zone, 23, ink, 700)])
+            cy = y + 97
+            radius = 30 + 42 * math.sqrt(n / max(1, counts.max())) if n else 30
+            parts.append(f'<rect x="{x}" y="{y}" width="{width}" height="230" fill="none" stroke="#416065" stroke-dasharray="6 7"/>')
+            percent = pct(n, len(actions))
+            labels.extend([f'<circle cx="{middle}" cy="{cy}" r="{radius:.2f}" fill="#215859" stroke="#7ee0c3" stroke-width="2"/>',
+                           map_text(middle, cy+12, n, 35, "#ffffff", 750),
+                           map_text(middle, y+191, percent, 23, "#bdeadc", 600),
+                           map_text(x+37, y+30, zone, 18, "#b1cdca", 650)])
     return "".join(parts + [field_lines(height, 230, 46)] + labels + ["</svg>"])
 
 
@@ -225,14 +229,18 @@ def centres_offensifs(attempts):
         for number, polygon, color, ink, x, bottom in shapes:
             zone = f"C{number}{side}"
             n, r = int(counts.get(zone, 0)), int(received.get(zone, 0))
-            rate = f"{100*r/n:.0f} %" if n else "—"
+            rate = pct(r, n)
             transform = 'translate(900 0) scale(-1 1)' if side == "D" else ""
             x = 900 - x if side == "D" else x
-            parts.append(f'<g><title>{zone} · {r} reçus sur {n} tentés</title><polygon points="{polygon}" transform="{transform}" fill="{color}"/>')
-            parts.extend([map_text(x, bottom-116, f"{r}/{n}", 28, ink, 750),
-                          map_text(x, bottom-94, "reçus / tentés", 12, ink),
-                          map_text(x, bottom-57, rate, 20, ink, 600),
-                          map_text(x, bottom-16, zone, 15, ink, 750)])
+            accent = {1: "#ffd48a", 2: "#a9c5d5", 3: "#fc9d91", 4: "#80cbb8"}[number]
+            parts.append(f'<g><title>{zone} · {r} reçus sur {n} tentés</title><polygon points="{polygon}" transform="{transform}" fill="{accent}" fill-opacity=".12" stroke="{accent}" stroke-width="1.5"/>')
+            bar_width = 60 * r / n if n else 0
+            parts.extend([map_text(x, bottom-109, f"{r}/{n}", 28, "#ffffff", 750),
+                          map_text(x, bottom-89, "reçus / tentés", 12, "#d5e5e3"),
+                          f'<rect x="{x-30}" y="{bottom-73}" width="60" height="4" rx="2" fill="#466165"/>',
+                          f'<rect x="{x-30}" y="{bottom-73}" width="{bar_width}" height="4" rx="2" fill="{accent}"/>',
+                          map_text(x, bottom-47, rate, 16, accent, 650),
+                          map_text(x, bottom-13, zone, 14, "#ffffff", 650)])
             parts.append('</g>')
     parts.extend([field_lines(416, 234, 53), "</svg>"])
     return "".join(parts)
@@ -265,7 +273,7 @@ def relation_pitch(relations: pd.DataFrame) -> go.Figure:
             x=[x0, x1], y=[y0, y1], mode="lines+markers",
             line=dict(color=rate_color(rate), width=width),
             marker=dict(size=[7, 12 + 5 * total / max_volume], symbol=["circle", {"Jeu AV": "triangle-right", "Jeu NE": "diamond", "Jeu AR": "triangle-left"}[direction]], color=["white", rate_color(rate)], line=dict(color=rate_color(rate), width=1)),
-            hovertemplate=f"Passeur : {role}<br>Sens : {direction.replace('Jeu ', '')}<br>Total : {total}<br>Réussies : {success}<br>Manquées : {missed}<br>Taux de réussite : {rate:.0%}<extra></extra>",
+            hovertemplate=f"Passeur : {role}<br>Sens : {direction.replace('Jeu ', '')}<br>Total : {total}<br>Réussies : {success}<br>Manquées : {missed}<br>Taux de réussite : {rate:.2%}<extra></extra>",
             showlegend=False,
         ))
     for role, (x, y) in source_points.items():
@@ -419,7 +427,7 @@ with tab_rel:
         st.plotly_chart(after_fig, use_container_width=True, config={"displayModeBar": False})
         result_col = rel_selection["PASSE FIN RELAT°"]
         success_rate = safe_count(result_col, "Passe reussie") / len(rel_selection)
-        st.metric("Taux de réussite de la sélection", f"{success_rate:.0%}", f"{len(rel_selection)} passes")
+        st.metric("Taux de réussite de la sélection", f"{success_rate:.2%}", f"{len(rel_selection)} passes")
     else:
         st.info("Aucune passe ne correspond à ces filtres.")
 
@@ -447,8 +455,11 @@ with tab_centres:
         else:
             summary = type_frame.groupby(["Type", "Couloir"], as_index=False).agg(Tentés=("Type", "size"), Reçus=("Reçu", "sum"), Buts=("But", "sum"))
             summary["Taux de réception"] = summary["Reçus"] / summary["Tentés"]
-            chart = px.bar(summary, x="Tentés", y="Type", orientation="h", color="Couloir", barmode="group", text="Tentés", color_discrete_map={"Gauche": "#287A4A", "Droit": "#E8751A"}, hover_data={"Tentés": True, "Reçus": True, "Taux de réception": ":.0%", "Buts": True})
-            chart.update_layout(height=390, margin=dict(l=8, r=8, t=8, b=8), plot_bgcolor="white", paper_bgcolor="white", xaxis_title="Centres tentés", yaxis_title="", legend_title="Couloir")
+            chart = px.bar(summary, x="Tentés", y="Type", orientation="h", color="Couloir", barmode="group", text="Tentés", color_discrete_map={"Gauche": "#287A4A", "Droit": "#E8751A"}, hover_data={"Tentés": True, "Reçus": True, "Taux de réception": ":.2%", "Buts": True})
+            chart.update_layout(height=480, margin=dict(l=16, r=52, t=8, b=8), plot_bgcolor="white", paper_bgcolor="white", xaxis_title="Centres tentés", yaxis_title="", legend_title="Couloir")
+            chart.update_traces(textangle=0, textposition="outside", cliponaxis=False)
+            chart.update_yaxes(tickangle=0, automargin=True)
+            chart.update_xaxes(tickangle=0, range=[0, summary["Tentés"].max()*1.15+1])
             st.plotly_chart(chart, use_container_width=True, config={"displayModeBar": False})
             st.subheader("Types de centre à l’origine des buts")
             goals_summary = summary[summary["Buts"].gt(0)].copy()
@@ -474,7 +485,7 @@ with tab_cpa:
     ]
     cpa_metrics = st.columns(4)
     for col, (label, value) in zip(cpa_metrics, outcomes):
-        col.metric(label, value, f"{value / cpa_total:.0%} du total" if cpa_total else "0% du total")
+        col.metric(label, value, f"{value / cpa_total:.2%} du total" if cpa_total else "0% du total")
     left, right = st.columns([0.8, 1.2], gap="large")
     with left:
         st.plotly_chart(blank_pitch_note("Pas de zone CPA enregistrée"), use_container_width=True, config={"displayModeBar": False})
