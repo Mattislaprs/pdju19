@@ -244,6 +244,30 @@ def pressing_haut(actions):
     return "".join(parts + [field_lines(height, 230, 46)] + labels + ["</svg>"])
 
 
+def centre_routes(zone, x, y, types):
+    # Emplacements tactiques illustratifs, dans le sens du couloir d'origine.
+    targets = {"a plat": (440, 121), "dc / gb": (432, 64),
+               "retrait": (408, 186), "2e": (572, 76)}
+    parts = [f'<g class="routes routes-{zone}" pointer-events="none">']
+    for label, count in types.items():
+        key = str(label).casefold().replace("à", "a")
+        target = next((point for code, point in targets.items() if code in key), None)
+        if target is None:
+            continue
+        tx, ty = target
+        low = key.startswith("sol")
+        tx += -14 if low else 14
+        ty += 8 if low else -8
+        if zone.endswith("D"):
+            tx = 900 - tx
+        control_y = (y + ty) / 2 - (0 if low else 48)
+        width = 2 + min(6, math.sqrt(count))
+        color = "#ffffff" if low else "#ff8297"
+        parts.append(f'<path d="M{x},{y} Q{(x+tx)/2},{control_y} {tx},{ty}" fill="none" stroke="{color}" stroke-width="{width:.1f}" marker-end="url(#tip-{int(low)})"/>')
+    parts.append('</g>')
+    return "".join(parts)
+
+
 def centres_offensifs(attempts):
     counts = attempts["ZONE CENTRE"].value_counts()
     received = attempts.loc[attempts["RECEP CENTRE"].eq("Centre recu"), "ZONE CENTRE"].value_counts()
@@ -255,6 +279,12 @@ def centres_offensifs(attempts):
         (3, "90,208 180,208 180,234 270,234 270,416 90,416", "#ac3746", "white", 180, 416),
     ]
     parts = map_frame("Centres par zone offensive", 416)
+    overlays = []
+    rules = []
+    parts.append('<defs>')
+    for idx, color in enumerate(["#ff8297", "#ffffff"]):
+        parts.append(f'<marker id="tip-{idx}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="{color}"/></marker>')
+    parts.append('</defs>')
     for side in ["G", "D"]:
         for number, polygon, color, ink, x, bottom in shapes:
             zone = f"C{number}{side}"
@@ -265,7 +295,9 @@ def centres_offensifs(attempts):
             accent = {1: "#FF7990", 2: "#EEEEEE", 3: "#FFADB8", 4: "#C2BDC4"}[number]
             types = attempts.loc[attempts["ZONE CENTRE"].eq(zone), "TYPE CENTRE"].fillna("Non renseigné").value_counts()
             detail = "&#10;".join(f"{escape(str(label))} · {value}" for label, value in types.items()) or "Aucune tentative"
-            parts.append(f'<g><title>{zone} · {r} reçus sur {n} tentés&#10;{detail}</title><polygon points="{polygon}" transform="{transform}" fill="{accent}" fill-opacity=".12" stroke="{accent}" stroke-width="1.5"/>')
+            rules.append(f'.hit-{zone}:hover ~ .routes-{zone}, .hit-{zone}:focus ~ .routes-{zone} {{opacity:1}}')
+            overlays.append(centre_routes(zone, x, bottom-147, types))
+            parts.append(f'<g class="hit-{zone}" tabindex="0"><title>{zone} · {r} reçus sur {n} tentés&#10;{detail}</title><polygon points="{polygon}" transform="{transform}" fill="{accent}" fill-opacity=".12" stroke="{accent}" stroke-width="1.5"/>')
             bar_width = 60 * r / n if n else 0
             parts.extend([map_text(x, bottom-109, f"{r}/{n}", 28, "#ffffff", 750),
                           map_text(x, bottom-89, "reçus / tentés", 12, "#d5e5e3"),
@@ -274,7 +306,9 @@ def centres_offensifs(attempts):
                           map_text(x, bottom-47, rate, 16, accent, 650),
                           map_text(x, bottom-13, zone, 14, "#ffffff", 650)])
             parts.append('</g>')
-    parts.extend([field_lines(416, 234, 53), "</svg>"])
+    parts.append('<g pointer-events="none">' + field_lines(416, 234, 53) + '</g>')
+    parts.extend(overlays)
+    parts.append('<style>.routes{opacity:0;pointer-events:none}' + "".join(rules) + '</style></svg>')
     return "".join(parts)
 
 
@@ -515,6 +549,7 @@ with tab_centres:
     center_metrics[2].metric("Buts", safe_count(goals_col, "BUT"))
     center_metrics[3].metric("Pas centré", safe_count(centres.get("TAKE CENTRE"), "Pas centre"))
     st.subheader("Centres par zone offensive")
+    st.caption("Survole une zone pour afficher les trajectoires types. Blanc · au sol. Rouge · aérien ou piqué. L’épaisseur indique le nombre de centres.")
     st.markdown(centres_offensifs(center_attempts), unsafe_allow_html=True)
     st.caption("But adverse en haut · G à gauche, D à droite · Le pourcentage indique la part des centres tentés qui ont été reçus.")
     with st.container():
@@ -575,6 +610,10 @@ with tab_cpa:
         st.subheader("Issues des ballons")
         outcome_df = pd.DataFrame(outcomes, columns=["Issue", "CPA"])
         chart = px.bar(outcome_df, x="CPA", y="Issue", orientation="h", text="CPA", color="Issue", color_discrete_sequence=["#C5213D", "#873449", "#303035", "#989599"])
+        order = st.selectbox("Ordre des issues", ["Plus fréquentes en premier", "Ordre des catégories"])
+        ordered = outcome_df.sort_values("CPA", ascending=False, kind="stable") if order.startswith("Plus") else outcome_df
+        chart.update_yaxes(categoryorder="array", categoryarray=ordered["Issue"].tolist()[::-1])
+        chart.update_xaxes(range=[0, max(1, outcome_df["CPA"].max()) * 1.22])
         chart.update_traces(textposition="outside", hovertemplate="%{y}<br>%{x} CPA<extra></extra>")
         chart.update_layout(height=340, margin=dict(l=8, r=8, t=12, b=8), showlegend=False, plot_bgcolor="white", paper_bgcolor="white", xaxis_title="CPA", yaxis_title="")
         st.plotly_chart(chart, use_container_width=True, config={"displayModeBar": False})
