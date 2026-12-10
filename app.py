@@ -25,22 +25,22 @@ DEFAULT_BOOK = APP_DIR / "PDJ_U19N_Rapport_amelioré.xlsx"
 MATCH_COLUMNS = ['SEQ N°', 'ZONE PRESS', 'RECUP PRESS', 'RECEV PRESS', 'CREAT° PRESS', 'ZONE CENTRE', 'TAKE CENTRE', 'TYPE CENTRE', 'RECEP CENTRE', 'BUT CENTRE', 'ESPACE RELAT°', 'PROV PASSE RELAT°', 'PASSE APRÈS RELAT°', 'PASSE FIN RELAT°', 'BALL TOUCHE CPA DEF', 'ACTION SUBIS CPA DEF', 'BUT CONTRE CPA DEF']
 PHASES = {"PRESS BH", "CENTRE", "RELATION M/A", "CPA DEF"}
 GREEN = "#BD1935"
-DARK_GREEN = "#212126"
+DARK_GREEN = "#A61230"
 ORANGE = "#303035"
 INK = "#202024"
-LIGHT = "#FAF9F9"
+LIGHT = "#FFFFFF"
 
 st.markdown(
     f"""
     <style>
       .stApp {{ background: {LIGHT}; color: {INK}; }}
-      [data-testid="stSidebar"] {{ background: #F0EDEE; }}
+      [data-testid="stSidebar"] {{ background: #FFF3F5; }}
       h1, h2, h3 {{ color: {DARK_GREEN}; }}
       [data-testid="stMetric"] {{
         background: white; border: 1px solid #DED9DA; border-radius: 14px;
-        padding: 14px 18px; box-shadow: 0 2px 8px rgba(20,50,30,.05);
+        border-top: 3px solid #BD1935; padding: 14px 18px; box-shadow: 0 2px 8px rgba(20,50,30,.05);
       }}
-      [data-testid="stMetricLabel"] {{ color: #59565B; }}
+      [data-testid="stMetricLabel"] {{ color: #53494C; }}
       .note {{ color: #65756B; font-size: .9rem; }}
     </style>
     """,
@@ -90,6 +90,21 @@ def load_workbook(data: bytes, filename: str):
     return matches, warnings
 
 
+PASS_DIRECTIONS = ["Jeu AR", "Jeu NE", "Jeu AV"]
+
+
+def relation_codes(rows):
+    # Certains exports permutent les trois descripteurs sur une même action.
+    fields = ["PROV PASSE RELAT°", "PASSE APRÈS RELAT°", "PASSE FIN RELAT°"]
+    raw = rows[fields].copy()
+    directions = raw.isin(PASS_DIRECTIONS)
+    outcomes = raw.isin(["Passe reussie", "Passe manquee"])
+    for column, candidates in zip(fields, [raw.mask(directions | outcomes), raw.where(directions), raw.where(outcomes)]):
+        ordered = [column] + [other for other in fields if other != column]
+        rows[column] = candidates[ordered].bfill(axis=1).iloc[:, 0]
+    return rows
+
+
 def phase_rows(frame: pd.DataFrame, phase: str) -> pd.DataFrame:
     return frame[frame["PHASE"].eq(phase)].copy()
 
@@ -119,7 +134,7 @@ def pitch_figure(title: str, height: int = 720) -> go.Figure:
         height=height,
         margin=dict(l=8, r=8, t=48, b=8),
         paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="#313136",
+        plot_bgcolor="#86142E",
         showlegend=False,
         hoverlabel=dict(bgcolor="white", font_color=INK),
         xaxis=dict(range=[-2, 102], visible=False, fixedrange=True),
@@ -196,8 +211,8 @@ def heatmap_pitch(
 
 def rate_color(rate: float) -> str:
     rate = max(0.0, min(1.0, rate))
-    low = (220, 91, 91)
-    high = (54, 166, 112)
+    low = (241, 134, 153)
+    high = (255, 255, 255)
     rgb = tuple(round(a + (b - a) * rate) for a, b in zip(low, high))
     return f"rgb({rgb[0]},{rgb[1]},{rgb[2]})"
 
@@ -207,7 +222,7 @@ def pct(n, total):
 
 
 def map_frame(title, height):
-    return [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -16 908 {height+24}" role="img" aria-label="{title}" style="width:100%;height:auto;background:#19191E;border-radius:12px;font-family:system-ui,sans-serif">']
+    return [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -16 908 {height+24}" role="img" aria-label="{title}" style="width:100%;height:auto;background:#790D26;border-radius:12px;font-family:system-ui,sans-serif">']
 
 
 def field_lines(height, area_depth, box_depth):
@@ -235,9 +250,9 @@ def pressing_haut(actions):
             middle = x + width / 2
             cy = y + 97
             radius = 30 + 42 * math.sqrt(n / max(1, counts.max())) if n else 30
-            parts.append(f'<rect x="{x}" y="{y}" width="{width}" height="230" fill="none" stroke="#666269" stroke-dasharray="6 7"/>')
+            parts.append(f'<rect x="{x}" y="{y}" width="{width}" height="230" fill="none" stroke="#CC8B99" stroke-dasharray="6 7"/>')
             percent = pct(n, len(actions))
-            labels.extend([f'<circle cx="{middle}" cy="{cy}" r="{radius:.2f}" fill="#9D1530" stroke="#FFB6C2" stroke-width="2"/>',
+            labels.extend([f'<circle cx="{middle}" cy="{cy}" r="{radius:.2f}" fill="#AE1839" stroke="#FFB6C2" stroke-width="2"/>',
                            map_text(middle, cy+12, n, 35, "#ffffff", 750),
                            map_text(middle, y+191, percent, 23, "#FFFFFF", 600),
                            map_text(x+37, y+30, zone, 18, "#DCD9DB", 650)])
@@ -363,27 +378,13 @@ def relation_pitch(relations: pd.DataFrame, mode: str) -> go.Figure:
             showlegend=False,
         ))
     for role, (x, y) in source_points.items():
-        fig.add_annotation(x=x, y=y + 4, text=f"<b>{role}</b>", showarrow=False, font=dict(color="white", size=12), bgcolor="rgba(23,69,45,.85)", borderpad=3)
+        fig.add_annotation(x=x, y=y + 4, text=f"<b>{role}</b>", showarrow=False, font=dict(color="white", size=12), bgcolor="rgba(57,12,23,.85)", borderpad=3)
     for direction, x in (target_x.items() if mode in ("Tous les espaces", "Profondeur") else []):
-        fig.add_annotation(x=x, y=55, text=direction.replace("Jeu ", ""), showarrow=False, font=dict(color="white", size=11), bgcolor="rgba(23,69,45,.75)", borderpad=3)
+        fig.add_annotation(x=x, y=55, text=direction.replace("Jeu ", ""), showarrow=False, font=dict(color="white", size=11), bgcolor="rgba(57,12,23,.75)", borderpad=3)
     add_pitch_lines(fig)
     return fig
 
 
-def blank_pitch_note(message: str) -> go.Figure:
-    fig = pitch_figure("CPA défensifs : bilan global", height=590)
-    fig.add_annotation(
-        x=30, y=50, text=f"<b>{message}</b>", showarrow=False,
-        font=dict(color=DARK_GREEN, size=15), bgcolor="rgba(255,255,255,.93)",
-        bordercolor="white", borderwidth=2, borderpad=12,
-    )
-    add_pitch_lines(fig)
-    return fig
-
-
-
-
-# Créer deux colonnes : une petite pour le logo, une grande pour le titre
 col1, col2 = st.columns([1, 12])
 
 with col1:
@@ -428,7 +429,7 @@ if filtered.empty:
     st.stop()
 
 press = phase_rows(filtered, "PRESS BH")
-relations = phase_rows(filtered, "RELATION M/A")
+relations = relation_codes(phase_rows(filtered, "RELATION M/A"))
 centres = phase_rows(filtered, "CENTRE")
 cpa = phase_rows(filtered, "CPA DEF")
 
@@ -517,20 +518,28 @@ with tab_rel:
 
     st.markdown("### Passes jouées après la relation M/A")
     st.caption("Cette lecture est séparée du terrain : elle détaille le sens de la passe et si elle est réussie ou manquée.")
-    pass_filter_col, role_filter_col = st.columns(2)
+    pass_filter_col, role_filter_col, direction_filter_col = st.columns(3)
+    after_spaces = space_values + (["Non renseigné"] if relations["ESPACE RELAT°"].isna().any() else [])
     with pass_filter_col:
-        selected_spaces = st.multiselect("Espace(s) de la relation", space_values, default=space_values, key="relation_after_spaces")
-    role_values = sorted(relations["PROV PASSE RELAT°"].dropna().astype(str).unique().tolist())
+        selected_spaces = st.multiselect("Espace(s) de la relation", after_spaces, default=after_spaces, key="relation_after_spaces")
+    filter_relations = relations.fillna({"PROV PASSE RELAT°": "Non renseigné", "ESPACE RELAT°": "Non renseigné"})
+    role_values = sorted(filter_relations["PROV PASSE RELAT°"].dropna().astype(str).unique().tolist())
     with role_filter_col:
         selected_roles = st.multiselect("Poste du passeur", role_values, default=role_values, key="relation_after_roles")
-    rel_selection = relations[relations["ESPACE RELAT°"].isin(selected_spaces) & relations["PROV PASSE RELAT°"].isin(selected_roles)].copy()
+    with direction_filter_col:
+        selected_directions = st.multiselect("Sens de la passe", PASS_DIRECTIONS, default=PASS_DIRECTIONS)
+    rel_selection = filter_relations[
+        filter_relations["ESPACE RELAT°"].isin(selected_spaces)
+        & filter_relations["PROV PASSE RELAT°"].isin(selected_roles)
+        & filter_relations["PASSE APRÈS RELAT°"].isin(selected_directions)
+    ]
     direction_rows = []
-    for direction in ["Jeu AV", "Jeu NE", "Jeu AR"]:
+    for direction in selected_directions:
         subset = rel_selection[rel_selection["PASSE APRÈS RELAT°"].eq(direction)]
         direction_rows.append({"Direction": direction.replace("Jeu ", ""), "Réussies": safe_count(subset.get("PASSE FIN RELAT°"), "Passe reussie"), "Manquées": safe_count(subset.get("PASSE FIN RELAT°"), "Passe manquee")})
     if not rel_selection.empty:
         direction_long = pd.DataFrame(direction_rows).melt(id_vars=["Direction"], value_vars=["Réussies", "Manquées"], var_name="Résultat", value_name="Passes")
-        after_fig = px.bar(direction_long, x="Direction", y="Passes", color="Résultat", barmode="stack", color_discrete_map={"Réussies": "#36A670", "Manquées": "#DC5B5B"}, text_auto=True)
+        after_fig = px.bar(direction_long, x="Direction", y="Passes", color="Résultat", barmode="stack", color_discrete_map={"Réussies": "#BE1635", "Manquées": "#343036"}, text_auto=True)
         after_fig.update_layout(height=340, margin=dict(l=8, r=8, t=12, b=8), plot_bgcolor="white", paper_bgcolor="white", xaxis_title="Sens de la passe après M/A", yaxis_title="Passes")
         st.plotly_chart(after_fig, use_container_width=True, config={"displayModeBar": False})
         result_col = rel_selection["PASSE FIN RELAT°"]
@@ -560,7 +569,7 @@ with tab_centres:
         type_frame = pd.DataFrame({"Type": type_col, "Reçu": received, "Couloir": sides, "But": goals_col.eq("BUT").fillna(False)})
         type_frame = type_frame.dropna(subset=["Type"])
         type_frame["Zone"] = center_attempts["ZONE CENTRE"]
-        family_names = {"sol": "Sol", "aerien": "Aérien", "aérien": "Aérien", "pique": "Piqué", "piqué": "Piqué"}
+        family_names = {"sol": "Sol", "aerien": "Aérien", "aérien": "Aérien", "pique": "Aérien", "piqué": "Aérien"}
         families = type_frame["Type"].str.lower().str.split().str[0].map(family_names).fillna("Autres") if len(type_frame) else pd.Series(index=type_frame.index, dtype="string")
         family = st.selectbox("Famille de centre", ["Toutes les familles", *sorted(families.unique())])
         if family != "Toutes les familles":
@@ -603,24 +612,20 @@ with tab_cpa:
     cpa_metrics = st.columns(4)
     for col, (label, value) in zip(cpa_metrics, outcomes):
         col.metric(label, value, f"{value / cpa_total:.2%} du total" if cpa_total else "0% du total")
-    left, right = st.columns([0.8, 1.2], gap="large")
-    with left:
-        st.plotly_chart(blank_pitch_note("Pas de zone CPA enregistrée"), use_container_width=True, config={"displayModeBar": False})
-    with right:
-        st.subheader("Issues des ballons")
-        outcome_df = pd.DataFrame(outcomes, columns=["Issue", "CPA"])
-        chart = px.bar(outcome_df, x="CPA", y="Issue", orientation="h", text="CPA", color="Issue", color_discrete_sequence=["#C5213D", "#873449", "#303035", "#989599"])
-        order = st.selectbox("Ordre des issues", ["Plus fréquentes en premier", "Ordre des catégories"])
-        ordered = outcome_df.sort_values("CPA", ascending=False, kind="stable") if order.startswith("Plus") else outcome_df
-        chart.update_yaxes(categoryorder="array", categoryarray=ordered["Issue"].tolist()[::-1])
-        chart.update_xaxes(range=[0, max(1, outcome_df["CPA"].max()) * 1.22])
-        chart.update_traces(textposition="outside", hovertemplate="%{y}<br>%{x} CPA<extra></extra>")
-        chart.update_layout(height=340, margin=dict(l=8, r=8, t=12, b=8), showlegend=False, plot_bgcolor="white", paper_bgcolor="white", xaxis_title="CPA", yaxis_title="")
-        st.plotly_chart(chart, use_container_width=True, config={"displayModeBar": False})
-        k1, k2, k3 = st.columns(3)
-        k1.metric("Tirs concédés", safe_count(actions, "Tir concede"))
-        k2.metric("Buts concédés", safe_count(against, "But concede"))
-        k3.metric("Combinaisons adverses", safe_count(actions, "Gestion combi adv"))
+    st.subheader("Issues des ballons")
+    outcome_df = pd.DataFrame(outcomes, columns=["Issue", "CPA"])
+    chart = px.bar(outcome_df, x="CPA", y="Issue", orientation="h", text="CPA", color="Issue", color_discrete_sequence=["#C5213D", "#873449", "#303035", "#989599"])
+    order = st.selectbox("Ordre des issues", ["Plus fréquentes en premier", "Ordre des catégories"])
+    ordered = outcome_df.sort_values("CPA", ascending=False, kind="stable") if order.startswith("Plus") else outcome_df
+    chart.update_yaxes(categoryorder="array", categoryarray=ordered["Issue"].tolist()[::-1])
+    chart.update_xaxes(range=[0, max(1, outcome_df["CPA"].max()) * 1.22])
+    chart.update_traces(textposition="outside", hovertemplate="%{y}<br>%{x} CPA<extra></extra>")
+    chart.update_layout(height=340, margin=dict(l=8, r=8, t=12, b=8), showlegend=False, plot_bgcolor="white", paper_bgcolor="white", xaxis_title="CPA", yaxis_title="")
+    st.plotly_chart(chart, use_container_width=True, config={"displayModeBar": False})
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Tirs concédés", safe_count(actions, "Tir concede"))
+    k2.metric("Buts concédés", safe_count(against, "But concede"))
+    k3.metric("Combinaisons adverses", safe_count(actions, "Gestion combi adv"))
 
 st.markdown("---")
 st.caption("Source des graphiques · Onglets individuels des matchs sélectionnés.")
